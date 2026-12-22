@@ -580,6 +580,8 @@
 
     <div id="top-stage">
         <canvas id="stage-bg-canvas"></canvas>
+        <img id="scene-bg" alt="" hidden style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:2;pointer-events:none">
+        <img id="scene-frame" alt="" hidden style="position:absolute;inset:0;width:100%;height:100%;z-index:5;pointer-events:none">
         <div id="model-display">
             <div class="model-layer" id="layer-body"></div>
             <div class="model-layer" id="layer-maker"></div>
@@ -676,7 +678,7 @@
         }
     }
 
-    function generateParts(folder, prefix, count = 9, hasNone = true) {
+    function generateParts(folder, prefix, count = 10, hasNone = true) {
         const list = [];
         const tag = TAG_MAP[prefix] || prefix.toUpperCase();
         if (hasNone) {
@@ -695,18 +697,21 @@
     }
 
     const WARDROBE_PARTS = {
-        body: generateParts('body', 'body_base', 3, false),
-        face: generateParts('face', 'face', 5, false),
-        maker: generateParts('maker', 'maker', 4, true),
-        hair: generateParts('hair', 'hair', 7, true),
-        top: generateParts('top', 'top', 7, true),
-        pants: generateParts('pants', 'pants', 5, true),
-        shoes: generateParts('shoes', 'shoes', 6, true),
-        headwear: generateParts('headwear', 'headwear', 4, true),
+        background: generateParts('background','bg'),
+        frame: generateParts('frame','frame'),
+        body: generateParts('body', 'body_base', 10, false),
+        face: generateParts('face', 'face', 10, true),
+        maker: generateParts('maker', 'maker', 10, true),
+        hair: generateParts('hair', 'hair', 10, true),
+        top: generateParts('top', 'top', 10, true),
+        pants: generateParts('pants', 'pants', 10, true),
+        shoes: generateParts('shoes', 'shoes', 10, true),
+        headwear: generateParts('headwear', 'headwear', 10, true),
         accessory: generateParts('accessory', 'acc', 10, true)
     };
 
     const DEFAULT_DRESS = {
+        background: 'bg_none', frame: 'frame_none',
         body: 'body_base_01',
         face: 'face_01',
         maker: 'maker_none',
@@ -730,18 +735,32 @@
         { key: 'body', label: '素体' },
         { key: 'maker', label: '妆容' },
         { key: 'hair', label: '发型' },
-        { key: 'face', label: '五官' },
+        { key: 'face', label: '表情' },
         { key: 'top', label: '上装' },
         { key: 'pants', label: '下装' },
-        { key: 'shoes', label: '鞋袜' },
+        { key: 'shoes', label: '鞋子' },
         { key: 'headwear', label: '头饰' },
-        { key: 'accessory', label: '配饰' }
+        { key: 'accessory', label: '配饰' },
+        { key: 'background', label: '背景' },
+        { key: 'frame', label: '边框' }
     ];
 
     document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('enter-game-btn').addEventListener('click', enterGame);
         document.getElementById('intro-mask').addEventListener('click', enterGame);
         initStageCanvas();
+        for (const list of Object.values(WARDROBE_PARTS)) {
+            for (const item of list) {
+                if (item.isNone) continue;
+                const probe=new Image();
+                probe.onload=()=>item.ready=true;
+                probe.onerror=()=>{
+                    item.missing=true;
+                    document.getElementById('slot-'+item.id)?.remove();
+                };
+                probe.src=item.img;
+            }
+        }
         renderPartPills();
         renderCardsView();
         updateModelDisplay();
@@ -995,6 +1014,7 @@
 
         return `
             <div class="mini-model-thumb">
+                <div class="mini-layer">${layerHtml(getObj(WARDROBE_PARTS.background,dress.background))}</div>
                 <div class="mini-layer">${layerHtml(body)}</div>
                 <div class="mini-layer">${layerHtml(maker)}</div>
                 ${pantsAndShoesHtml}
@@ -1003,6 +1023,7 @@
                 <div class="mini-layer">${layerHtml(hair)}</div>
                 ${headLayersHtml}
                 ${accLayersHtml}
+                <div class="mini-layer">${layerHtml(getObj(WARDROBE_PARTS.frame,dress.frame))}</div>
             </div>
         `;
     }
@@ -1014,6 +1035,7 @@
         if (mainMode === 'scatter') {
             const items = WARDROBE_PARTS[activePart] || [];
             items.forEach(item => {
+                if(item.missing) return;
                 const card = document.createElement('div');
                 let isSel = false;
                 if (activePart === 'headwear') {
@@ -1032,6 +1054,7 @@
                 card.innerHTML = `<div class="card-icon">${renderCardIconContent(item)}</div>
                     <div class="card-tag">${item.isNone ? 'NONE' : (item.tag || '')}</div>`;
 
+                card.id='slot-'+item.id;
                 card.onclick = () => {
                     playCuteSound('dress');
                     if (activePart === 'headwear') {
@@ -1110,7 +1133,7 @@
                     if (pressTimer) bindPressClear();
                     if (hasSave) {
                         playCuteSound('dress');
-                        currentDress = JSON.parse(JSON.stringify(saveItem.dress));
+                        currentDress = { ...DEFAULT_DRESS, ...JSON.parse(JSON.stringify(saveItem.dress)) };
                         if (!Array.isArray(currentDress.headwear)) currentDress.headwear = [];
                         if (!Array.isArray(currentDress.accessory)) currentDress.accessory = [];
                         updateModelDisplay();
@@ -1183,6 +1206,16 @@
     }
 
     function updateModelDisplay() {
+        for (const key of ['background','frame']) {
+            const el = document.getElementById(key==='frame'?'scene-frame':'scene-bg');
+            const src = WARDROBE_PARTS[key].find(x=>x.id===currentDress[key])?.img;
+            if (!src) { el.hidden=true; el.removeAttribute('src'); }
+            else if (el.getAttribute('src')!==src) {
+                el.hidden=true;
+                el.onload=()=>el.hidden=false;
+                el.src=src;
+            }
+        }
         const getObj = (list, id) => list.find(it => it.id === id);
 
         document.getElementById('layer-body').innerHTML = layerMarkup(getObj(WARDROBE_PARTS.body, currentDress.body));
@@ -1219,31 +1252,15 @@
     function randomizeOutfit() {
         playCuteSound('fanfare');
         const rand = (arr) => arr[Math.floor(Math.random() * arr.length)];
-        currentDress.body = rand(WARDROBE_PARTS.body).id;
-        currentDress.maker = rand(WARDROBE_PARTS.maker).id;
-        currentDress.pants = rand(WARDROBE_PARTS.pants).id;
-        currentDress.shoes = rand(WARDROBE_PARTS.shoes).id;
-        currentDress.top = rand(WARDROBE_PARTS.top).id;
-        currentDress.face = rand(WARDROBE_PARTS.face).id;
-        currentDress.hair = rand(WARDROBE_PARTS.hair).id;
-
-        const validHeads = WARDROBE_PARTS.headwear.filter(h => !h.isNone);
-        const headCount = Math.floor(Math.random() * 3);
-        const pickedHeads = [];
-        for (let i = 0; i < headCount; i++) {
-            const pick = rand(validHeads).id;
-            if (!pickedHeads.includes(pick)) pickedHeads.push(pick);
+        for (const [key,list] of Object.entries(WARDROBE_PARTS)) {
+            const valid=list.filter(item=>item.ready);
+            if (key==='headwear'||key==='accessory') {
+                const count=Math.min(valid.length,Math.floor(Math.random()*3));
+                currentDress[key]=Array.from({length:count},()=>valid.splice(Math.floor(Math.random()*valid.length),1)[0].id);
+            } else if(valid.length) {
+                currentDress[key]=rand(valid).id;
+            }
         }
-        currentDress.headwear = pickedHeads;
-
-        const validAccs = WARDROBE_PARTS.accessory.filter(a => !a.isNone);
-        const count = Math.floor(Math.random() * 3);
-        const picked = [];
-        for (let i = 0; i < count; i++) {
-            const pick = rand(validAccs).id;
-            if (!picked.includes(pick)) picked.push(pick);
-        }
-        currentDress.accessory = picked;
 
         updateModelDisplay();
         renderCardsView();
@@ -1321,6 +1338,15 @@
         drawCuteTape(frameX + 18, frameY + 10, -24);
         drawCuteTape(frameX + frameSize - 18, frameY + 10, 24);
 
+        function drawScene(id) {
+            const img=document.getElementById(id);
+            if(img.hidden || !img.complete || !img.naturalWidth) return;
+            if(id==='scene-bg'){
+                const side=Math.min(img.naturalWidth,img.naturalHeight);
+                ctx.drawImage(img,(img.naturalWidth-side)/2,(img.naturalHeight-side)/2,side,side,frameX,frameY,frameSize,frameSize);
+            } else ctx.drawImage(img,frameX,frameY,frameSize,frameSize);
+        }
+        drawScene('scene-bg');
         const renderW = 340;
         const renderH = (340 / 220) * 260;
         const drawX = frameX + (frameSize - renderW) / 2;
@@ -1351,6 +1377,7 @@
             drawContainerElements('layer-pants');
         }
         layerIdsAfterPantsShoes.forEach(id => drawContainerElements(id));
+        drawScene('scene-frame');
 
         const userNick = (document.getElementById('nickname-input')?.value.trim()) || '林科森';
         const now = new Date();
